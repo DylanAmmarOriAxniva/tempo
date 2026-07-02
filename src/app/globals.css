@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 40 33% 97%;
+    --foreground: 260 15% 20%;
+  }
+
+  body {
+    @apply bg-tempo-cream text-tempo-night antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  * {
+    @apply border-tempo-sand;
+  }
+}
+
+@layer utilities {
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+}
+
+/* PWA standalone mode adjustments */
+@media (display-mode: standalone) {
+  body {
+    overscroll-behavior: none;
+  }
+}

@@ -1,0 +1,250 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SubscriptionTier {
+  FREE
+  PREMIUM
+  PREMIUM_PLUS
+}
+
+enum ActivityCategory {
+  ACADEMIC
+  SOCIAL
+  WORK
+  EXTRACURRICULAR
+  REST
+  PERSONAL
+  OTHER
+}
+
+enum ActivityStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  SKIPPED
+}
+
+enum WarningSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum RecommendationType {
+  ENERGY_PLANNER
+  BALANCE_CHECKER
+  BURNOUT_WARNING
+  CONFLICT_RESOLUTION
+}
+
+model User {
+  id                String           @id @default(cuid())
+  email             String           @unique
+  username          String?          @unique
+  name              String?
+  image             String?
+  emailVerified     DateTime?
+  passwordHash     String?          // hashed password (bcrypt)
+  passwordUpdatedAt DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  // Onboarding preferences
+  sleepStart        String?          // "22:30"
+  sleepEnd          String?          // "06:30"
+  socialPreference  Int?             // 1-5 scale
+  goals             String[]         @default([])
+  activityTypes     ActivityCategory[] @default([])
+  onboardingDone    Boolean          @default(false)
+
+  subscription      Subscription?
+  activities        Activity[]
+  energyLogs        EnergyLog[]
+  recommendations   ScheduleRecommendation[]
+  burnoutWarnings   BurnoutWarning[]
+  balanceReports    BalanceReport[]
+  notificationLogs  NotificationLog[]
+
+  accounts          Account[]
+  sessions          Session[]
+
+  passwordResetTokens PasswordResetToken[]
+}
+
+model PasswordResetToken {
+  id          String   @id @default(cuid())
+  userId      String
+  tokenHash   String   @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Subscription {
+  id              String           @id @default(cuid())
+  userId          String           @unique
+  tier            SubscriptionTier @default(FREE)
+  expiresAt       DateTime?
+  revenueCatId    String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Activity {
+  id              String           @id @default(cuid())
+  userId          String
+  title           String
+  description     String?
+  category        ActivityCategory @default(OTHER)
+  startTime       DateTime
+  endTime         DateTime
+  status          ActivityStatus   @default(SCHEDULED)
+
+  // Lock & Priority system
+  isLocked        Boolean          @default(false)  // Absolute constraint — cannot be moved
+  priorityLevel   Int              @default(3)       // 1 (lowest) - 5 (highest), only for flexible schedules
+
+  // Google Calendar sync
+  gcalEventId     String?
+  gcalSynced      Boolean          @default(false)
+
+  // Metadata
+  location        String?
+  color           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  energyLogs      EnergyLog[]
+
+  @@index([userId, startTime])
+  @@index([userId, isLocked])
+}
+
+model EnergyLog {
+  id              String           @id @default(cuid())
+  userId          String
+  activityId      String?
+  energyBefore    Int              // 1-5
+  energyAfter     Int              // 1-5
+  mood            Int?             // 1-5
+  notes           String?
+  loggedAt        DateTime         @default(now())
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activity        Activity?        @relation(fields: [activityId], references: [id], onDelete: SetNull)
+
+  @@index([userId, loggedAt])
+}
+
+model ScheduleRecommendation {
+  id              String             @id @default(cuid())
+  userId          String
+  type            RecommendationType
+  title           String
+  content         String             // LLM-generated recommendation text
+  metadata        Json?              // Structured data (suggested slots, changes, etc.)
+  applied         Boolean            @default(false)
+  createdAt       DateTime           @default(now())
+  expiresAt       DateTime?
+
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, createdAt])
+}
+
+model BurnoutWarning {
+  id              String           @id @default(cuid())
+  userId          String
+  severity        WarningSeverity
+  title           String
+  message         String
+  triggers        Json               // { denseSchedule: true, lowEnergy: true, noBuffer: true }
+  dismissed       Boolean          @default(false)
+  createdAt       DateTime         @default(now())
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model BalanceReport {
+  id              String           @id @default(cuid())
+  userId          String
+  weekStart       DateTime
+  weekEnd         DateTime
+  productivePct   Float
+  socialPct       Float
+  restPct         Float
+  otherPct        Float
+  avgEnergy       Float
+  aiSummary       String
+  suggestions     Json             // Array of suggestion strings
+  createdAt       DateTime         @default(now())
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, weekStart])
+}
+
+model NotificationLog {
+  id              String           @id @default(cuid())
+  userId          String
+  type            String
+  title           String
+  body            String
+  interacted      Boolean          @default(false)
+  interactionType String?          // "opened", "dismissed", "acted"
+  sentAt          DateTime         @default(now())
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// NextAuth models
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
